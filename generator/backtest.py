@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""
+EMO SPORT - test sur le passé (walk-forward)
+
+Pour chaque match déjà joué, le modèle ne voit QUE les matchs précédents (comme en vrai),
+fait son pronostic, puis on compare au résultat réel. Aucune triche possible.
+
+Mesures :
+  - taux de réussite 1X2, +2,5 buts, les 2 équipes marquent
+  - score de Brier (qualité des probabilités) comparé à un modèle naïf
+  - précision selon le niveau de confiance (les pronostics "forts" sont-ils meilleurs ?)
+  - calibration (70 % annoncés = 70 % réalisés ?)
+
+Limite : l'historique des cotes n'est pas disponible gratuitement, donc pas de calcul de gain.
+
+Usage :
+    python3 generator/backtest.py           # données réelles (token Football-Data requis)
+    python3 generator/backtest.py --demo    # essai sans réseau
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import generate as g  # noqa: E402
+
+OUTFILE = g.DATA_DIR / "backtest.json"
+BINS = [(0.0, 0.4, "<40%"), (0.4, 0.5, "40-50%"), (0.5, 0.6, "50-60%"), (0.6, 0.7, "60-70%"), (0.7, 1.01, "70%+")]
+
+
+def run_season(fin: list[dict], warmup: int = 4) -> list[dict]:
+    fin = [m for m in sorted(fin, key=lambda x: x["utcDate"])
+           if m["score"]["fullTime"].get("home") is not None and m["score"]["fullTime"].get("away") is not None]
+    rows = []
+    cnt = {"home": 0, "draw": 0, "away": 0}
+    n_o25 = n_btts = 0
+    for i, m in enumerate(fin):
+        ft = m["score"]["fullTime"]
+        gh, ga = ft["home"], ft["away"]
+        real = "home" if gh > ga else "away" if ga > gh else "draw"
+        L = g.league_stats(fin[:i], "LEAGUE")
+        lh, la, pm, nh, na = g.predict_match(L, m["homeTeam"]["id"], m["awayTeam"]["id"])
+        if min(nh, na) >= warmup and i >= 20:
+            p = pm["p"]
+            pick = max(p, key=p.get)
+            base = {k: (cnt[k] + 1) / (i + 3) for k in g.OUT}            # fréquences passées (naïf)
+            b_o25 = (n_o25 + 1) / (i + 2)
+            b_btts = (n_btts + 1) / (i + 2)
+            o25, btts = gh + ga >= 3, gh > 0 and ga > 0
+            rows.append({
+                "ptop": p[pick], "ok": pick == real,
+                "brier": sum((p[k] - (k == real)) ** 2 for k in g.OUT),
+                "brier_base": sum((base[k] - (k == real)) ** 2 for k in g.OUT),
+                "home_ok": real == "home",
+                "o25_ok": (pm["o25"] >= 0.5) == o25,
+                "o25_brier": (pm["o25"] - o25) ** 2, "o25_base": (b_o25 - o25) ** 2,
+                "btts_ok": (pm["btts"] >= 0.5) == btts,
+                "btts_brier": (pm["btts"] - btts) ** 2, "btts_base": (b_btts - btts) ** 2,
+            })
+        cnt[real] += 1
+        n_o25 += gh + ga >= 3
+        n_btts += gh > 0 and ga > 0
+    return rows
+
+
+def mean(rows, key):
+    return sum(r[key] for r in rows) / len(rows) if rows else None
+
+
+def summarize(rows: list[dict]):
+    n = len(rows)
+    if not n:
+        return None
+    r4 = lambda x: round(x, 4)  # noqa: E731
+    out = {
+        "n": n,
+        "acc_1x2": r4(mean(rows, "ok")), "acc_always_home": r4(mean(rows, "home_ok")),
+        "brier_1x2": r4(mean(rows, "brier")), "brier_1x2_naif": r4(mean(rows, "brier_base")),
+        "acc_o25": r4(mean(rows, "o25_ok")), "brier_o25": r4(mean(rows, "o25_brier")), "brier_o25_naif": r4(mean(rows, "o25_base")),
+        "acc_btts": r4(mean(rows, "btts_ok")), "brier_btts": r4(mean(rows, "btts_brier")), "brier_btts_naif": r4(mean(rows, "btts_base")),
+        "thresholds": [], "calib": [],
+    }
+    for t in (0.5, 0.55, 0.6, 0.65, 0.7):
+        sub = [r for r in rows if r["ptop"] >= t]
+        if sub:
+            out["thresholds"].append({"min_p": t, "n": len(sub), "acc": r4(mean(sub, "ok"))})
+    for lo, hi, label in BINS:
+        sub = [r for r in rows if lo <= r["ptop"] < hi]
+        if sub:
+            out["calib"].append({"bin": label, "n": len(sub), "avg_p": r4(mean(sub, "ptop")), "hit": r4(mean(sub, "ok"))})
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--demo", action="store_true")
+    args = ap.parse_args()
+    now = datetime.now(g.TZ)
+    start_year = now.year if now.month >= 7 else now.year - 1
+    seasons = [start_year, start_year - 1]
+    codes = [c.strip() for c in os.environ.get("BACKTEST_CODES", "PL,PD,SA,BL1,FL1").split(",") if c.strip()]
+    per_comp, all_rows, notes = {}, [], []
+
+    if args.demo:
+        _, finished, _ = g.demo_data(now.date())
+        for code, fin in finished.items():
+            rows = run_season(fin, warmup=2)
+            per_comp[code] = {"seasons": ["démo"], **(summarize(rows) or {"n": 0})}
+            all_rows += rows
+    else:
+        if not os.environ.get("FOOTBALL_DATA_TOKEN"):
+            print("FOOTBALL_DATA_TOKEN manquant.")
+            return 2
+        for code in codes:
+            rows_c, used = [], []
+            for yr in seasons:
+                try:
+                    fin = g.fd(f"/competitions/{code}/matches", status="FINISHED", season=yr).get("matches", [])
+                except Exception as e:  # noqa: BLE001
+                    notes.append(f"{code} saison {yr} indisponible ({str(e)[:60]})")
+                    continue
+                rows = run_season(fin)
+                if rows:
+                    rows_c += rows
+                    used.append(yr)
+                print(f"{code} {yr}: {len(rows)} pronostics testés")
+            per_comp[code] = {"seasons": used, **(summarize(rows_c) or {"n": 0})}
+            all_rows += rows_c
+
+    total = summarize(all_rows)
+    out = {"version": 1, "demo": args.demo, "generated_at": now.isoformat(timespec="seconds"),
+           "total": total, "competitions": per_comp,
+           "notes": notes + ["Test sans les cotes réelles : aucun calcul de gain possible.",
+                             "Chaque match est prédit uniquement avec les matchs précédents (walk-forward)."]}
+    g.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    OUTFILE.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    if total:
+        print(f"Total : {total['n']} matchs | 1X2 {total['acc_1x2']:.1%} (toujours domicile {total['acc_always_home']:.1%}) "
+              f"| Brier {total['brier_1x2']} (naïf {total['brier_1x2_naif']}) | +2,5 buts {total['acc_o25']:.1%} "
+              f"| BTTS {total['acc_btts']:.1%}")
+    else:
+        print("Pas assez de données pour un test.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

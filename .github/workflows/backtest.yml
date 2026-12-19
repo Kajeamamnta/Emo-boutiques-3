@@ -1,0 +1,46 @@
+name: Backtest EMO Sport
+
+# Test du modèle sur les matchs déjà joués (cette saison et la précédente).
+# Lancez-le à la main une première fois : Actions > Backtest EMO Sport > Run workflow.
+on:
+  schedule:
+    - cron: "0 4 * * 1"   # chaque lundi, 05h00 à Kinshasa
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: emo-backtest
+  cancel-in-progress: false
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - name: Lancer le test sur le passé
+        env:
+          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
+        run: python generator/backtest.py
+
+      - name: Publier le résultat
+        run: |
+          git config user.name "emo-sport-bot"
+          git config user.email "emo-sport-bot@users.noreply.github.com"
+          git add docs/data/backtest.json
+          if git diff --cached --quiet; then
+            echo "Aucun changement."
+          else
+            git commit -m "Backtest $(date -u +%F)"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi

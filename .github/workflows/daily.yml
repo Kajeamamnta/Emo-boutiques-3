@@ -1,0 +1,58 @@
+name: Daily EMO Sport
+
+on:
+  schedule:
+    - cron: "0 5 * * *"    # 06h00 à Kinshasa : analyse et pronostics du jour
+    - cron: "0 20 * * *"   # 21h00 à Kinshasa : mise à jour des scores
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Recalculer même si les pronostics du jour existent (true/false)"
+        default: "false"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: emo-daily
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Installer les dépendances
+        run: pip install requests
+
+      - name: Générer les pronostics
+        env:
+          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
+          ODDS_API_KEY: ${{ secrets.ODDS_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+        run: |
+          if [ "${{ github.event.inputs.force }}" = "true" ]; then
+            python generator/generate.py --force
+          else
+            python generator/generate.py
+          fi
+
+      - name: Publier les données
+        run: |
+          git config user.name "emo-sport-bot"
+          git config user.email "emo-sport-bot@users.noreply.github.com"
+          git add docs/data
+          if git diff --cached --quiet; then
+            echo "Aucun changement."
+          else
+            git commit -m "Données du $(date -u +%F) ($(date -u +%H:%M) UTC)"
+            git pull --rebase origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi
