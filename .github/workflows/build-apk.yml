@@ -1,0 +1,48 @@
+name: Build APK
+
+# Lancez-le à la main : onglet Actions > Build APK > Run workflow.
+# Résultat : un fichier "EMO-Sport-apk" à télécharger en bas de la page de l'exécution.
+on:
+  workflow_dispatch:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Pointer l'application vers vos données en ligne
+        run: |
+          OWNER=$(echo "${{ github.repository_owner }}" | tr '[:upper:]' '[:lower:]')
+          echo "window.EMO_CONFIG = { DATA_URL: 'https://${OWNER}.github.io/${{ github.event.repository.name }}/data/latest.json' };" > docs/config.js
+          cat docs/config.js
+
+      - name: Installer Capacitor
+        run: npm install
+
+      - name: Créer le projet Android
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Compiler l'APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Publier l'APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EMO-Sport-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk

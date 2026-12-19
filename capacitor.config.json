@@ -1,0 +1,6 @@
+{
+  "appId": "com.emosport.app",
+  "appName": "EMO Sport",
+  "webDir": "docs",
+  "server": { "androidScheme": "https" }
+}

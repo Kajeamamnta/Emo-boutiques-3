@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1220">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>EMO Sport</title>
+</head>
+<body>
+<header class="top">
+  <div class="brand"><span class="logo">⚽</span><div><b>EMO SPORT</b><small id="subtitle">Chargement…</small></div></div>
+  <button id="refresh" aria-label="Actualiser">⟳</button>
+</header>
+<div id="banner"></div>
+<main id="view"></main>
+<nav class="tabs" id="tabs">
+  <button data-tab="top" class="on">Top 10</button>
+  <button data-tab="all">Matchs</button>
+  <button data-tab="tables">Classements</button>
+  <button data-tab="bilan">Bilan</button>
+  <button data-tab="settings">Réglages</button>
+</nav>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+:root{--bg:#0b1220;--card:#131c2e;--card2:#18243a;--txt:#e8eef9;--mut:#8da0bd;--ok:#22c55e;--bad:#ef4444;--warn:#f59e0b;--acc:#38bdf8;--bd:#223049}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--txt);font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.top{position:sticky;top:0;z-index:5;display:flex;justify-content:space-between;align-items:center;padding:calc(10px + env(safe-area-inset-top)) 14px 10px;background:var(--bg);border-bottom:1px solid var(--bd)}
+.brand{display:flex;gap:10px;align-items:center}.brand b{letter-spacing:.08em}.brand small{display:block;color:var(--mut);font-size:12px}
+.logo{font-size:26px}
+#refresh{background:var(--card);color:var(--txt);border:1px solid var(--bd);border-radius:10px;font-size:20px;width:42px;height:42px}
+main{padding:12px 12px calc(84px + env(safe-area-inset-bottom))}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:#0e1626;border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;background:none;border:0;color:var(--mut);padding:13px 2px;font-size:12.5px}
+.tabs button.on{color:var(--acc);font-weight:700;box-shadow:inset 0 2px 0 var(--acc)}
+#banner:empty{display:none}#banner div{margin:10px 12px 0;padding:9px 12px;border-radius:10px;font-size:13px;background:#3b2a05;color:#fcd34d;border:1px solid #6b4a0a}
+#banner div.err{background:#3a1010;color:#fca5a5;border-color:#6b1d1d}
+h2{font-size:15px;margin:16px 4px 8px;color:var(--mut);text-transform:uppercase;letter-spacing:.06em}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;margin:0 0 10px;overflow:hidden}
+.card>summary{list-style:none;padding:12px;cursor:pointer}.card>summary::-webkit-details-marker{display:none}
+.row{display:flex;align-items:center;gap:8px}.grow{flex:1;min-width:0}
+.rk{min-width:26px;height:26px;border-radius:50%;background:var(--acc);color:#04202e;font-weight:800;display:grid;place-items:center;font-size:13px}
+.teams{font-weight:650}.teams div{display:flex;align-items:center;gap:6px;margin:1px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crest{width:18px;height:18px;object-fit:contain}
+.meta{color:var(--mut);font-size:12px;text-align:right;white-space:nowrap}
+.pick{margin-top:9px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pk{font-weight:700}.chip{background:var(--card2);border:1px solid var(--bd);border-radius:999px;padding:2px 9px;font-size:12px}
+.chip.g{color:var(--ok)}.chip.r{color:var(--bad)}.chip.w{color:var(--warn)}
+.bar{display:flex;height:20px;border-radius:6px;overflow:hidden;margin-top:9px;font-size:11px;font-weight:700;text-align:center;line-height:20px}
+.bar span{overflow:hidden;white-space:nowrap}.b1{background:#2563eb}.bx{background:#64748b}.b2{background:#c2410c}
+.body{padding:2px 12px 14px;border-top:1px solid var(--bd)}
+.body h3{font-size:12.5px;color:var(--mut);margin:14px 0 6px;text-transform:uppercase;letter-spacing:.05em}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{padding:5px 4px;text-align:center;border-bottom:1px solid var(--bd)}
+th:first-child,td:first-child{text-align:left}th{color:var(--mut);font-weight:600}
+.f{display:inline-block;width:19px;height:19px;border-radius:5px;font-style:normal;font-size:11px;font-weight:800;text-align:center;line-height:19px;margin-right:2px;color:#fff}
+.fW{background:#16a34a}.fD{background:#64748b}.fL{background:#dc2626}
+.mut{color:var(--mut)}.small{font-size:12px}
+.ai{background:var(--card2);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13px}.ai b{color:var(--acc)}
+.stake{background:#0f2a1b;border:1px solid #1d5a38;border-radius:10px;padding:9px 11px;margin-top:10px}
+.kv{display:grid;grid-template-columns:1fr 1fr;gap:6px}.kv div{background:var(--card2);border-radius:9px;padding:7px 9px}.kv b{display:block;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 10px}.chips button{background:var(--card);color:var(--txt);border:1px solid var(--bd);border-radius:999px;padding:6px 12px}.chips button.on{background:var(--acc);color:#04202e;font-weight:700}
+label{display:block;margin:12px 0 4px;color:var(--mut);font-size:13px}
+input,select{width:100%;background:var(--card);color:var(--txt);border:1px solid var(--bd);border-radius:10px;padding:11px;font-size:16px}
+.warn{margin-top:18px;padding:11px 12px;border-radius:10px;background:#2a1a0a;border:1px solid #5e3a0b;color:#fcd9a0;font-size:12.5px}
+.empty{text-align:center;color:var(--mut);padding:40px 10px}
