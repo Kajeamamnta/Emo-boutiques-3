@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#8b4513">
+  <meta name="description" content="Le Ba Bembe : préserver notre héritage et unir nos familles.">
+  <title>Le Ba Bembe - Communauté & Héritage</title>
+  <style>
+    :root{--primary:#8b4513;--gold:#d4a017;--green:#2e5d3a;--ink:#1a1a1a;--paper:#f5f1e8;--white:#fff;--shadow:0 4px 20px #00000012}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.6 "Segoe UI",Tahoma,sans-serif}
+    button,input{font:inherit}button{cursor:pointer}.hidden{display:none!important}
+    header{position:sticky;top:0;z-index:5;background:var(--white);box-shadow:var(--shadow)}
+    .top{display:flex;justify-content:space-between;background:var(--primary);color:white;padding:7px 5%;font-size:.86rem}
+    .bar{max-width:1300px;margin:auto;padding:12px 24px;display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+    .brand{display:flex;align-items:center;gap:12px;color:var(--primary)}.brand-mark{background:linear-gradient(135deg,var(--primary),var(--gold));border-radius:50%;color:#fff;padding:10px 12px;font-weight:bold}
+    .brand h1{font-size:1.25rem;margin:0}.brand p{margin:0;color:#9a7620;font-size:.8rem}
+    nav{display:flex;gap:6px;flex-wrap:wrap}nav button,.link{border:0;background:transparent;padding:9px 12px;border-radius:8px;color:var(--ink)}nav button:hover,nav button.active{background:var(--primary);color:white}
+    .hero{padding:75px 24px;text-align:center;color:#fff;background:linear-gradient(120deg,#8b4513e8,#2e5d3ae8),repeating-linear-gradient(45deg,#8b4513 0 10px,#6b3410 10px 20px)}
+    .hero h2{font-size:clamp(2rem,5vw,3.2rem);line-height:1.2;margin:0 0 16px}.hero p{font-size:1.2rem;max-width:720px;margin:0 auto 25px}
+    .button{border:0;border-radius:8px;padding:11px 20px;background:var(--primary);color:white;font-weight:650}.button.gold{background:var(--gold);color:var(--ink)}.button.green{background:var(--green)}.button:hover{filter:brightness(.93)}
+    .stats{display:flex;justify-content:center;gap:50px;flex-wrap:wrap;margin-top:35px}.stat strong{display:block;color:var(--gold);font-size:2rem}
+    main{max-width:1300px;margin:auto;padding:30px 24px 60px}.section{margin:25px 0 48px}.title{color:var(--primary);font-size:1.9rem;border-bottom:3px solid var(--gold);display:inline-block;margin:0 0 20px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:20px}.card,.feed{background:white;border-radius:14px;box-shadow:var(--shadow);overflow:hidden}.card-art{height:150px;display:grid;place-items:center;background:linear-gradient(135deg,var(--primary),var(--green));color:white;font-size:3rem}.card-body{padding:18px}.card h3{margin:0 0 8px;color:var(--primary)}.card p{color:#555;margin:0}.feed{padding:20px}.feed article{padding:12px 0;border-bottom:1px solid #eee}.feed article:last-child{border:0}.tag{display:inline-block;background:var(--gold);padding:2px 9px;border-radius:20px;font-size:.76rem}
+    .auth{position:fixed;inset:0;z-index:10;background:linear-gradient(135deg,var(--primary),var(--green));display:grid;place-items:center;padding:18px;overflow:auto}.auth-box{background:white;width:min(460px,100%);padding:30px;border-radius:18px;box-shadow:0 20px 60px #0005}.auth-box h2{text-align:center;color:var(--primary);margin:0}.auth-box>p{text-align:center;color:#977424;margin-top:0}.tabs{display:flex;border-bottom:1px solid #ddd;margin:20px 0}.tabs button{flex:1;background:none;border:0;padding:10px;color:#777}.tabs button.active{color:var(--primary);border-bottom:3px solid var(--primary)}
+    .field{margin:13px 0}.field label{display:block;font-weight:600;font-size:.9rem;margin-bottom:5px}.field input{width:100%;padding:11px;border:1px solid #ccc;border-radius:7px}.error{color:#a32222;min-height:1.5em}
+    footer{background:#1a1a1a;color:white;padding:35px 24px;text-align:center}footer p{margin:4px;color:#ccc}
+    .chat{position:fixed;right:20px;bottom:90px;z-index:6;width:min(370px,calc(100vw - 40px));height:380px;background:white;border-radius:14px;box-shadow:0 10px 40px #0003;display:flex;flex-direction:column;overflow:hidden}.chat-head{background:var(--primary);color:#fff;padding:12px;display:flex;justify-content:space-between}.messages{flex:1;padding:12px;overflow:auto;background:#fafafa}.message{background:#eee;border-radius:12px;padding:9px 12px;margin:8px 0;max-width:90%;overflow-wrap:anywhere}.message.mine{margin-left:auto;background:#e7d2c2}.chat-form{display:flex;gap:6px;padding:10px}.chat-form input{min-width:0;flex:1;padding:8px;border:1px solid #ccc;border-radius:20px}.float{position:fixed;right:20px;bottom:20px;z-index:7;border:0;border-radius:50%;width:56px;height:56px;background:var(--primary);color:white;font-size:1.4rem;box-shadow:var(--shadow)}
+    @media(max-width:700px){.top{display:block;text-align:center}.bar{justify-content:center}.hero{padding:55px 18px}.stats{gap:20px}main{padding:22px 16px 45px}}
+  </style>
+</head>
+<body>
+  <div class="auth" id="authScreen">
+    <div class="auth-box">
+      <h2>🌍 Le Ba Bembe</h2><p>Communauté officielle · Unis par nos racines</p>
+      <div class="tabs"><button class="active" data-tab="login">Connexion</button><button data-tab="register">Inscription</button></div>
+      <form id="loginForm">
+        <div class="field"><label for="loginEmail">Email</label><input id="loginEmail" type="email" autocomplete="email" required></div>
+        <div class="field"><label for="loginPassword">Mot de passe</label><input id="loginPassword" type="password" autocomplete="current-password" required></div>
+        <p class="error" id="loginError" role="alert"></p><button class="button" style="width:100%">Se connecter</button>
+      </form>
+      <form id="registerForm" class="hidden">
+        <div class="field"><label for="firstName">Prénom</label><input id="firstName" required autocomplete="given-name"></div>
+        <div class="field"><label for="lastName">Nom</label><input id="lastName" required autocomplete="family-name"></div>
+        <div class="field"><label for="registerEmail">Email</label><input id="registerEmail" type="email" required autocomplete="email"></div>
+        <div class="field"><label for="registerPassword">Mot de passe (8 caractères minimum)</label><input id="registerPassword" type="password" minlength="8" required autocomplete="new-password"></div>
+        <div class="field"><label for="village">Village d'origine</label><input id="village"></div>
+        <div class="field"><label for="location">Lieu de résidence</label><input id="location"></div>
+        <p class="error" id="registerError" role="alert"></p><button class="button" style="width:100%">Créer mon compte</button>
+      </form>
+    </div>
+  </div>
+  <div id="site" class="hidden">
+    <header>
+      <div class="top"><span>✉ contact@babembe.com</span><span id="welcome"></span></div>
+      <div class="bar">
+        <div class="brand"><div class="brand-mark">BB</div><div><h1>Le Ba Bembe</h1><p>Communauté & Héritage</p></div></div>
+        <nav aria-label="Navigation principale">
+          <button class="active" data-section="home">Accueil</button><button data-section="history">Histoire</button><button data-section="genealogy">Généalogie</button><button data-section="news">Actualités</button><button data-section="members">Membres</button>
+        </nav>
+        <button id="logout" class="button">Déconnexion</button>
+      </div>
+    </header>
+    <section id="section-home">
+      <div class="hero"><h2>Bienvenue dans la Communauté Ba Bembe</h2><p>Préserver notre héritage, unir nos familles et transmettre notre histoire aux générations futures.</p><button class="button gold" data-go="history">Découvrir notre histoire</button><div class="stats"><div class="stat"><strong id="memberCount">—</strong>Membres inscrits</div><div class="stat"><strong>42</strong>Villages représentés</div><div class="stat"><strong>89</strong>Familles enregistrées</div></div></div>
+      <main>
+        <section class="section"><h2 class="title">Actualités de la communauté</h2><div class="feed" id="newsFeed">Chargement…</div></section>
+        <section class="section"><h2 class="title">Explorer la communauté</h2><div class="grid">
+          <article class="card"><div class="card-art">📜</div><div class="card-body"><h3>Notre histoire</h3><p>Origines, migrations et événements qui ont façonné le peuple Ba Bembe.</p></div></article>
+          <article class="card"><div class="card-art">🌳</div><div class="card-body"><h3>Généalogie familiale</h3><p>Découvrez les histoires et les liens de nos familles.</p></div></article>
+          <article class="card"><div class="card-art">🤝</div><div class="card-body"><h3>Une communauté unie</h3><p>Échangez avec les membres et partagez les nouvelles de vos proches.</p></div></article>
+        </div></section>
+      </main>
+    </section>
+    <main id="section-history" class="hidden"><h2 class="title">Histoire du peuple Ba Bembe</h2><div class="grid">
+      <article class="card"><div class="card-art">🏛️</div><div class="card-body"><h3>Les origines</h3><p>Un héritage bantou lié à l'histoire du Katanga et de la région des Grands Lacs.</p></div></article>
+      <article class="card"><div class="card-art">🧭</div><div class="card-body"><h3>Migrations et rencontres</h3><p>Les parcours des familles se transmettent de génération en génération.</p></div></article>
+      <article class="card"><div class="card-art">🎭</div><div class="card-body"><h3>Traditions et culture</h3><p>Rites, musique, langue et récits oraux constituent un patrimoine vivant.</p></div></article></div></main>
+    <main id="section-genealogy" class="hidden"><h2 class="title">Généalogie</h2><div class="feed"><p>Les arbres familiaux sont à construire et à vérifier avec les membres et les anciens de chaque famille.</p></div></main>
+    <main id="section-news" class="hidden"><h2 class="title">Actualités</h2><div class="feed" id="allNews">Chargement…</div></main>
+    <main id="section-members" class="hidden"><h2 class="title">Membres de la communauté</h2><div class="grid" id="members"></div></main>
+    <footer><p><strong>Le Ba Bembe</strong> · Unis par nos racines</p><p>Lubumbashi, RDC · Contact : contact@babembe.com</p></footer>
+  </div>
+  <button class="float hidden" id="chatToggle" aria-label="Ouvrir le chat">💬</button>
+  <section class="chat hidden" id="chat" aria-label="Chat communautaire">
+    <div class="chat-head"><strong>Chat communautaire</strong><button id="chatClose" aria-label="Fermer">✕</button></div>
+    <div class="messages" id="messages"></div>
+    <form class="chat-form" id="chatForm"><input id="chatInput" placeholder="Votre message…" maxlength="2000" required><button class="button">➤</button></form>
+  </section>
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const $ = (selector) => document.querySelector(selector);
+    const tokenKey = 'babembe_token';
+    let token = localStorage.getItem(tokenKey);
+    let socket;
+
+    function showAuth(tab = 'login') {
+      $('#authScreen').classList.remove('hidden');
+      $('#site').classList.add('hidden');
+      document.querySelectorAll('.tabs button').forEach((button) => button.classList.toggle('active', button.dataset.tab === tab));
+      $('#loginForm').classList.toggle('hidden', tab !== 'login');
+      $('#registerForm').classList.toggle('hidden', tab !== 'register');
+    }
+    async function request(url, options = {}) {
+      const response = await fetch(url, {
+        ...options,
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers }
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.message || 'Une erreur est survenue');
+      return result;
+    }
+    async function signIn(path, body, errorTarget) {
+      try {
+        const result = await request(path, { method: 'POST', body: JSON.stringify(body) });
+        token = result.token;
+        localStorage.setItem(tokenKey, token);
+        await enterSite(result.user);
+      } catch (error) {
+        $(errorTarget).textContent = error.message;
+      }
+    }
+    async function enterSite(user) {
+      $('#authScreen').classList.add('hidden');
+      $('#site').classList.remove('hidden');
+      $('#chatToggle').classList.remove('hidden');
+      $('#welcome').textContent = `Bienvenue, ${user.firstName}`;
+      await Promise.all([loadNews(), loadMembers()]);
+      socket = io({ auth: { token } });
+      socket.on('new-message', (message) => addMessage(message));
+    }
+    function addMessage(message) {
+      const item = document.createElement('div');
+      item.className = 'message';
+      const name = document.createElement('strong');
+      name.textContent = `${message.user}: `;
+      item.append(name, document.createTextNode(message.text));
+      $('#messages').append(item);
+      $('#messages').scrollTop = $('#messages').scrollHeight;
+    }
+    async function loadNews() {
+      try {
+        const { posts } = await request('/api/posts');
+        const feed = posts.length ? posts.map((post) => {
+          const article = document.createElement('article');
+          const tag = document.createElement('span');
+          tag.className = 'tag';
+          tag.textContent = post.category;
+          const title = document.createElement('h3');
+          title.textContent = post.title;
+          const content = document.createElement('p');
+          content.textContent = post.content;
+          article.append(tag, title, content);
+          return article;
+        }) : [];
+        for (const target of ['#newsFeed', '#allNews']) {
+          const container = $(target);
+          container.replaceChildren(...(feed.length ? feed.map((node) => node.cloneNode(true)) : [document.createTextNode('Aucune actualité publiée pour le moment.')]));
+        }
+      } catch (error) {
+        $('#newsFeed').textContent = error.message;
+        $('#allNews').textContent = error.message;
+      }
+    }
+    async function loadMembers() {
+      try {
+        const { users } = await request('/api/users');
+        $('#memberCount').textContent = users.length.toLocaleString('fr-FR');
+        const cards = users.map((user) => {
+          const card = document.createElement('article');
+          card.className = 'card';
+          const art = document.createElement('div');
+          art.className = 'card-art';
+          art.textContent = user.firstName?.charAt(0)?.toUpperCase() || '👤';
+          const body = document.createElement('div');
+          body.className = 'card-body';
+          const name = document.createElement('h3');
+          name.textContent = `${user.firstName} ${user.lastName}`;
+          const details = document.createElement('p');
+          details.textContent = `${user.location || 'Lieu non renseigné'} · ${user.village || 'Village non renseigné'}`;
+          body.append(name, details);
+          card.append(art, body);
+          return card;
+        });
+        $('#members').replaceChildren(...cards);
+      } catch (error) {
+        $('#members').textContent = error.message;
+      }
+    }
+    document.querySelectorAll('.tabs button').forEach((button) => button.addEventListener('click', () => showAuth(button.dataset.tab)));
+    $('#loginForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      $('#loginError').textContent = '';
+      signIn('/api/auth/login', { email: $('#loginEmail').value, password: $('#loginPassword').value }, '#loginError');
+    });
+    $('#registerForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      $('#registerError').textContent = '';
+      signIn('/api/auth/register', {
+        firstName: $('#firstName').value, lastName: $('#lastName').value,
+        email: $('#registerEmail').value, password: $('#registerPassword').value,
+        village: $('#village').value, location: $('#location').value
+      }, '#registerError');
+    });
+    document.querySelectorAll('[data-section], [data-go]').forEach((button) => button.addEventListener('click', () => {
+      const section = button.dataset.section || button.dataset.go;
+      document.querySelectorAll('[id^="section-"]').forEach((node) => node.classList.add('hidden'));
+      $(`#section-${section}`).classList.remove('hidden');
+      document.querySelectorAll('nav button').forEach((node) => node.classList.toggle('active', node.dataset.section === section));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }));
+    $('#logout').addEventListener('click', () => {
+      socket?.disconnect();
+      localStorage.removeItem(tokenKey);
+      token = null;
+      showAuth();
+    });
+    $('#chatToggle').addEventListener('click', () => $('#chat').classList.toggle('hidden'));
+    $('#chatClose').addEventListener('click', () => $('#chat').classList.add('hidden'));
+    $('#chatForm').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const text = $('#chatInput').value.trim();
+      if (text && socket?.connected) {
+        socket.emit('send-message', text);
+        $('#chatInput').value = '';
+      }
+    });
+    if (token) {
+      request('/api/auth/me').then(({ user }) => enterSite(user)).catch(() => {
+        localStorage.removeItem(tokenKey);
+        token = null;
+        showAuth();
+      });
+    }
+  </script>
+</body>
+</html>
