@@ -31,6 +31,15 @@ jobs:
       - name: Installer les dépendances
         run: pip install requests
 
+      - name: Vérifier la clé obligatoire
+        env:
+          FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
+        run: |
+          if [ -z "$FOOTBALL_DATA_TOKEN" ]; then
+            echo "::error title=Secret manquant::FOOTBALL_DATA_TOKEN n'est pas défini. Dépôt > Settings > Secrets and variables > Actions > New repository secret."
+            exit 1
+          fi
+
       - name: Générer les pronostics
         env:
           FOOTBALL_DATA_TOKEN: ${{ secrets.FOOTBALL_DATA_TOKEN }}
