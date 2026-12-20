@@ -127,6 +127,8 @@ def fd(path: str, **params):
             print("Limite atteinte, pause de 65 s...")
             time.sleep(65)
             continue
+        if not r.ok:
+            print(f"Football-Data HTTP {r.status_code} sur {path} {params} : {r.text[:500]}")
         r.raise_for_status()
         return r.json()
     raise RuntimeError("Football-Data : trop de requêtes")
