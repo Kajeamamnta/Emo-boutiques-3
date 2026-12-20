@@ -23,6 +23,8 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}  # toujours la dernière version, même si l'exécution a attendu en file
 
       - uses: actions/setup-python@v5
         with:
@@ -62,6 +64,15 @@ jobs:
             echo "Aucun changement."
           else
             git commit -m "Données du $(date -u +%F) ($(date -u +%H:%M) UTC)"
-            git pull --rebase origin "${GITHUB_REF_NAME}" || true
-            git push
+            # En cas de conflit sur les données, la version qu'on vient de calculer l'emporte.
+            ok=0
+            for i in 1 2 3; do
+              if git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push; then ok=1; break; fi
+              git rebase --abort 2>/dev/null || true
+              sleep 5
+            done
+            if [ "$ok" != "1" ]; then
+              echo "::error::Publication impossible après 3 essais."
+              exit 1
+            fi
           fi
