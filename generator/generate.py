@@ -178,7 +178,7 @@ def fetch_odds(code: str):
 # Modèle statistique
 # --------------------------------------------------------------------------- #
 def league_stats(fin: list[dict], comp_type: str):
-    games, teams = {}, {}
+    games, teams, ht = {}, {}, {}
     hg = ag = n = 0
     for m in sorted(fin, key=lambda x: x["utcDate"]):
         ft = m["score"]["fullTime"]
@@ -190,13 +190,18 @@ def league_stats(fin: list[dict], comp_type: str):
         teams[aid] = m["awayTeam"]
         games.setdefault(hid, []).append((m["utcDate"], h, a, True, aid))
         games.setdefault(aid, []).append((m["utcDate"], a, h, False, hid))
+        half = m["score"].get("halfTime") or {}
+        if half.get("home") is not None and half.get("away") is not None:
+            row = (half["home"] + half["away"], h + a)  # (buts 1re mi-temps, buts du match)
+            ht.setdefault(hid, []).append(row)
+            ht.setdefault(aid, []).append(row)
         hg += h
         ag += a
         n += 1
     k0 = 10.0  # régression vers des moyennes classiques quand peu de matchs
     hh = (hg + 1.5 * k0) / (n + k0)
     ha = (ag + 1.2 * k0) / (n + k0)
-    return {"games": games, "teams": teams, "Hh": hh, "Ha": ha, "mu": (hh + ha) / 2, "n": n, "type": comp_type,
+    return {"games": games, "teams": teams, "ht": ht, "Hh": hh, "Ha": ha, "mu": (hh + ha) / 2, "n": n, "type": comp_type,
             "fin": fin}
 
 
@@ -326,6 +331,29 @@ def predict_match(L, hid, aid):
     return lh, la, poisson_probs(lh, la), nh, na
 
 
+def half_goals(ht, hid, aid, xg_total):
+    """Estime dans quelle mi-temps les buts sont les plus probables (None si trop peu de données)."""
+    rows = ht.get(hid, [])[-15:] + ht.get(aid, [])[-15:]
+    tot = sum(r[1] for r in rows)
+    if len(rows) < 6 or tot < 8:
+        return None
+    prior = 0.44  # en moyenne ~44 % des buts tombent en 1re mi-temps
+    share = (sum(r[0] for r in rows) + prior * 10) / (tot + 10)
+    l1, l2 = xg_total * share, xg_total * (1 - share)
+
+    def pmf(lam):
+        return [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(9)]
+    p1, p2 = pmf(l1), pmf(l2)
+    more1 = sum(p1[i] * p2[j] for i in range(9) for j in range(9) if i > j)
+    more2 = sum(p1[i] * p2[j] for i in range(9) for j in range(9) if j > i)
+    equal = max(0.0, 1 - more1 - more2)
+    return {"share_1h": round(share, 3), "xg_1h": round(l1, 2), "xg_2h": round(l2, 2),
+            "p_more_1h": round(more1, 3), "p_more_2h": round(more2, 3), "p_equal": round(equal, 3),
+            "p_goal_1h": round(1 - math.exp(-l1), 3), "p_goal_2h": round(1 - math.exp(-l2), 3),
+            "pick": "equal" if abs(more1 - more2) < 0.03 else "2h" if more2 > more1 else "1h",
+            "samples": len(rows)}
+
+
 def build_card(m, L, ev):
     h, a = m["homeTeam"], m["awayTeam"]
     gh, ga = L["games"].get(h["id"], []), L["games"].get(a["id"], [])
@@ -376,6 +404,7 @@ def build_card(m, L, ev):
                     "dc_1x": round(p["home"] + p["draw"], 4), "dc_x2": round(p["draw"] + p["away"], 4),
                     "dc_12": round(p["home"] + p["away"], 4)},
         "h2h": h2h,
+        "half": half_goals(L.get("ht", {}), h["id"], a["id"], lh + la),
         "data_quality": "élevée" if mins >= 10 else "moyenne" if mins >= 5 else "faible",
         "dq": round(min(1.0, mins / 12), 2),
         "ai": {}, "agree": None,
@@ -630,7 +659,9 @@ def demo_data(d):
                         "status": "FINISHED", "competition": comp,
                         "homeTeam": {k: h[k] for k in ("id", "name", "shortName", "crest")},
                         "awayTeam": {k: a[k] for k in ("id", "name", "shortName", "crest")},
-                        "score": {"fullTime": {"home": gh, "away": ga}}})
+                        "score": {"fullTime": {"home": gh, "away": ga},
+                                  "halfTime": {"home": sum(rnd.random() < 0.44 for _ in range(gh)),
+                                               "away": sum(rnd.random() < 0.44 for _ in range(ga))}}})
         finished[code] = fin
         evs = []
         for k in range(3):

@@ -35,6 +35,37 @@
     return out;
   }
   const money = (x) => (Math.round(x * 100) / 100).toString() + " " + esc(settings.currency);
+  const halfShort = (h) => h.pick === "equal" ? "répartis équitablement" : h.pick === "2h" ? "plutôt en 2e mi-temps" : "plutôt en 1re mi-temps";
+  function selectionsText(list) {
+    return "EMO Sport - " + (data ? data.date : "") + "\n" + list.map((m, i) =>
+      (i + 1) + ". " + m.home.name + " - " + m.away.name + " (" + m.comp.name + ", " + m.kickoff + ") : " + pickLabel(m) + (m.pick_odd ? " @ " + m.pick_odd.toFixed(2) : "")).join("\n");
+  }
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+    return new Promise((ok, ko) => {
+      const t = document.createElement("textarea");
+      t.value = text; t.style.position = "fixed"; t.style.opacity = "0";
+      document.body.appendChild(t); t.select();
+      try { document.execCommand("copy") ? ok() : ko(); } catch (e) { ko(e); } finally { t.remove(); }
+    });
+  }
+  /* mise totale, gains estimés et combiné du Top 10 */
+  function gainSummary(list, st) {
+    if (!list.some((m) => m.pick_odd)) return '<div class="stake" style="background:#1a2233;border-color:var(--bd)">💰 Gains estimés indisponibles : aucune cote reçue. Ajoutez la clé <b>ODDS_API_KEY</b> dans les secrets GitHub (voir le README).</div>';
+    const bets = list.filter((m) => m.pick_odd && st[m.id] > 0);
+    if (!bets.length) return '<div class="stake" style="background:#1a2233;border-color:var(--bd)">💰 Aucune mise conseillée aujourd\'hui : aucun avantage détecté sur les cotes.</div>';
+    const stake = bets.reduce((a, m) => a + st[m.id], 0);
+    const back = bets.reduce((a, m) => a + st[m.id] * m.pick_odd, 0);
+    const ev = bets.reduce((a, m) => a + st[m.id] * (m.p[m.pick] * m.pick_odd - 1), 0);
+    const combOdd = bets.reduce((a, m) => a * m.pick_odd, 1);
+    const combP = bets.reduce((a, m) => a * m.p[m.pick], 1);
+    return `<div class="stake"><b>💰 Bilan estimé (${bets.length} pari${bets.length > 1 ? "s" : ""} conseillé${bets.length > 1 ? "s" : ""})</b><br>
+      Mise totale : <b>${money(stake)}</b><br>
+      Paris simples, si tous passent : retour <b>${money(back)}</b> · gain <b>${money(back - stake)}</b><br>
+      Gain moyen attendu (selon le modèle) : <b>${ev >= 0 ? "+" : ""}${money(ev)}</b><br>
+      Si vous les jouez en combiné avec la même mise : cote <b>${combOdd.toFixed(2)}</b> · retour ${money(stake * combOdd)} · chance que tout passe : <b>${(combP * 100).toFixed(1)}%</b>
+      <div class="small mut" style="margin-top:6px">Estimations, pas des gains garantis. Les cotes réelles peuvent différer de celles affichées.</div></div>`;
+  }
 
   /* ---------- petits composants ---------- */
   const pickLabel = (m) => m.pick === "home" ? "Victoire " + m.home.name : m.pick === "away" ? "Victoire " + m.away.name : "Match nul";
@@ -95,11 +126,20 @@
       html += `<h3>Avis des IA ${m.agree != null ? `<span class="mut small">(accord ${Math.round(m.agree * ais.length)}/${ais.length})</span>` : ""}</h3>` +
         ais.map(([n, v]) => `<div class="ai"><b>${esc(n)}</b> : ${shortPick(v.pick)} · score ${esc(v.score)} · confiance ${v.confidence}/100<br><span class="mut">${esc(v.note)}</span></div>`).join("");
     }
+    if (m.half) {
+      const h2 = m.half;
+      html += `<h3>Buts par mi-temps <span class="mut small">(estimation)</span></h3>
+        <table><tr><th></th><th>Buts attendus</th><th>Au moins 1 but</th></tr>
+        <tr><td>1re mi-temps</td><td>${h2.xg_1h}</td><td>${pct(h2.p_goal_1h)}</td></tr>
+        <tr><td>2e mi-temps</td><td>${h2.xg_2h}</td><td>${pct(h2.p_goal_2h)}</td></tr></table>
+        <div class="small">Plus de buts en 1re mi-temps : ${pct(h2.p_more_1h)} · en 2e : ${pct(h2.p_more_2h)} · autant : ${pct(h2.p_equal)}.<br>Les buts devraient tomber <b>${halfShort(h2)}</b>.</div>
+        <div class="small mut">Basé sur les ${h2.samples} derniers matchs des deux équipes. Simple estimation statistique.</div>`;
+    }
     html += `<h3>Analyse</h3><div>${esc(m.note)}</div><div class="small mut" style="margin-top:6px">Fiabilité des données : ${esc(m.data_quality)}</div>`;
     const s = stakes[m.id];
     if (m.top) {
       html += s > 0
-        ? `<div class="stake">💰 Mise suggérée : <b>${money(s)}</b> <span class="small mut">(${(s / settings.bankroll * 100).toFixed(1)}% du capital · avantage estimé ${m.edge >= 0 ? "+" : ""}${Math.round(m.edge * 100)}%)</span></div>`
+        ? `<div class="stake">💰 Mise suggérée : <b>${money(s)}</b> <span class="small mut">(${(s / settings.bankroll * 100).toFixed(1)}% du capital · avantage estimé ${m.edge >= 0 ? "+" : ""}${Math.round(m.edge * 100)}%)</span><br>Si le pari passe : retour <b>${money(s * m.pick_odd)}</b> · gain <b>${money(s * (m.pick_odd - 1))}</b></div>`
         : `<div class="stake" style="background:#1a2233;border-color:var(--bd)">💰 Pas de mise conseillée : aucun avantage détecté sur la cote.</div>`;
     }
     return html;
@@ -114,6 +154,7 @@
       <div class="pick"><span class="pk">🎯 ${esc(pickLabel(m))}</span>
         ${m.pick_odd ? `<span class="chip">@ ${m.pick_odd.toFixed(2)}</span>` : `<span class="chip">cote juste ${m.fair_odds[m.pick]}</span>`}
         <span class="chip">${pct(m.p[m.pick])}</span><span class="chip">score ${esc(m.score_pred)}</span>
+        ${m.half ? `<span class="chip">⏱ buts ${halfShort(m.half)}</span>` : ""}
         <span class="chip">confiance ${m.confidence}/100</span>${statusBadge(m)}
         ${m.top && s > 0 ? `<span class="chip g">💰 ${money(s)}</span>` : ""}</div>
       ${probBar(m.p)}</summary><div class="body">${body(m, stakes)}</div></details>`;
@@ -126,7 +167,10 @@
     const st = stakeMap();
     const total = Object.values(st).reduce((a, b) => a + b, 0);
     return `<h2>Les ${list.length} meilleurs matchs</h2>` + list.map((m) => card(m, st)).join("") +
-      `<div class="stake">Total des mises suggérées aujourd'hui : <b>${money(total)}</b> sur un capital de ${money(settings.bankroll)}</div>` + footer();
+      gainSummary(list, st) +
+      `<div class="stake">Total des mises suggérées aujourd'hui : <b>${money(total)}</b> sur un capital de ${money(settings.bankroll)}</div>` +
+      `<button id="copySel" class="btn">📋 Copier les ${list.length} sélections</button>
+       <div class="small mut" style="margin:6px 2px">Collez-les ensuite dans la plateforme de votre choix : chaque plateforme génère elle-même son code de pari.</div>` + footer();
   }
   function viewAll() {
     if (!data.matches.length) return '<div class="empty">Aucun match.</div>';
@@ -222,6 +266,12 @@
     document.querySelectorAll("#tabs button").forEach((b) => b.classList.toggle("on", b.dataset.tab === tab));
     if (tab === "tables") v.querySelectorAll(".chips button").forEach((b) => b.addEventListener("click", () => { tableCode = b.dataset.code; render(); }));
     if (tab === "settings") bindSettings();
+    const cb = $("#copySel");
+    if (cb) cb.addEventListener("click", () => {
+      const list = data.matches.filter((m) => m.top).sort((a, b) => a.top - b.top);
+      copyText(selectionsText(list)).then(() => { cb.textContent = "✅ Copié"; }, () => { cb.textContent = "Copie impossible : sélectionnez le texte à la main"; });
+      setTimeout(() => { cb.textContent = "📋 Copier les " + list.length + " sélections"; }, 2500);
+    });
   }
   function bindSettings() {
     const num = (id, d) => { const x = parseFloat(String($(id).value).replace(",", ".")); return isFinite(x) && x >= 0 ? x : d; };
