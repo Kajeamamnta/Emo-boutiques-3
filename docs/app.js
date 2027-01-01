@@ -250,6 +250,16 @@
       <div class="mut small">Brier +2,5 (avant → après)<b>${t.brier_o25} → ${tt.brier_o25}</b></div>
       <div class="mut small">Brier 2 marquent (avant → après)<b>${t.brier_btts} → ${tt.brier_btts}</b></div></div>
       <div class="small mut" style="margin-top:4px">Le robot ajuste seul ses probabilités (nuls, excès de confiance) d'après ces ${tu.n} matchs, et ne garde un réglage que s'il améliore aussi la moitié des matchs mise de côté.</div>`;
+    const CN = { PL: "Premier League", PD: "La Liga", SA: "Serie A", BL1: "Bundesliga", FL1: "Ligue 1", ELC: "Championship", DED: "Eredivisie", PPL: "Liga Portugal" };
+    const sk = (v) => (v.brier_1x2_naif - v.brier_1x2) / v.brier_1x2_naif;
+    const comps = Object.entries(backtest.competitions || {}).filter(([, v]) => v.n && v.brier_1x2_naif);
+    if (comps.length) {
+      const bc = (backtest.tuning && backtest.tuning.by_comp) || {};
+      h += `<h3 style="font-size:12.5px;color:var(--mut);text-transform:uppercase;margin:14px 0 6px">Fiabilité par compétition</h3>
+        <table><tr><th>Compétition</th><th>Matchs</th><th>Réussite</th><th>Mieux que le hasard</th><th>Prudence</th></tr>` +
+        comps.sort((a, b) => sk(b[1]) - sk(a[1])).map(([c, v]) => `<tr><td>${esc(CN[c] || c)}</td><td>${v.n}</td><td>${pc1(v.acc_1x2)}</td><td><b>${(sk(v) * 100).toFixed(1).replace(".", ",")}%</b></td><td>${bc[c] ? Math.round(bc[c].lam * 100) + "%" : "–"}</td></tr>`).join("") + "</table>" +
+        `<div class="small mut" style="margin-top:4px">Plus « mieux que le hasard » est élevé, plus le modèle est fiable dans cette compétition. Quand il l'est peu, ses probabilités sont rapprochées de la moyenne de la compétition (colonne Prudence), donc ses matchs montent moins haut dans le Top.</div>`;
+    }
     h += `<div class="small mut" style="margin-top:8px">Si le Brier du modèle est inférieur au naïf, il apporte une vraie information. Sans cotes historiques, aucun gain n'est calculé.</div>`;
     return h;
   }

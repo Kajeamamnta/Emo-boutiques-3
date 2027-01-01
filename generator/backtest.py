@@ -147,11 +147,42 @@ def fit_tuning(rows: list[dict]):
     return out
 
 
+LAMS = [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6]
+
+
+def fit_by_comp(rows: list[dict], t: dict) -> dict:
+    """Par compétition : de combien rapprocher les probabilités de ses fréquences moyennes (domicile / nul / extérieur)
+    quand le modèle y apporte peu. Gardé seulement si cela améliore les deux moitiés des matchs de la compétition."""
+    out = {}
+    for code in sorted({r.get("comp") for r in rows if r.get("comp")}):
+        sub = [r for r in rows if r.get("comp") == code]
+        if len(sub) < 250:
+            continue
+        base = {k: sum(r["real"] == k for r in sub) / len(sub) for k in g.OUT}
+        pv = [g.apply_temp(g.poisson_probs(r["lh"], r["la"], rho=t["rho"])["p"], t["temp"]) for r in sub]
+
+        def err(idx, lam):
+            return sum(_brier({k: (1 - lam) * pv[i][k] + lam * base[k] for k in g.OUT}, sub[i]["real"]) for i in idx) / len(idx)
+        ia, ib = list(range(0, len(sub), 2)), list(range(1, len(sub), 2))
+        ra, rb = err(ia, 0.0), err(ib, 0.0)
+        best, best_tot = 0.0, None
+        for lam in LAMS[1:]:
+            ea, eb = err(ia, lam), err(ib, lam)
+            if ea < ra - 1e-4 and eb < rb - 1e-4 and (best_tot is None or ea + eb < best_tot):
+                best, best_tot = lam, ea + eb
+        if best:
+            out[code] = {"lam": best, "base": {k: round(v, 4) for k, v in base.items()}}
+    return out
+
+
 def retune_rows(rows: list[dict], t: dict) -> list[dict]:
     res = []
     for r in rows:
         pm = g.poisson_probs(r["lh"], r["la"], rho=t["rho"])
         p = g.apply_temp(pm["p"], t["temp"])
+        bc = (t.get("by_comp") or {}).get(r.get("comp"))
+        if bc:
+            p = {k: (1 - bc["lam"]) * p[k] + bc["lam"] * bc["base"][k] for k in g.OUT}
         pick = max(p, key=p.get)
         po = r["b_o25"] + t["o25_shrink"] * (pm["o25"] - r["b_o25"])
         pb = r["b_btts"] + t["btts_shrink"] * (pm["btts"] - r["b_btts"])
@@ -175,6 +206,8 @@ def main() -> int:
         _, finished, _ = g.demo_data(now.date())
         for code, fin in finished.items():
             rows = run_season(fin, warmup=2)
+            for r in rows:
+                r["comp"] = code
             per_comp[code] = {"seasons": ["démo"], **(summarize(rows) or {"n": 0})}
             all_rows += rows
     else:
@@ -190,6 +223,8 @@ def main() -> int:
                     notes.append(f"{code} saison {yr} indisponible ({str(e)[:60]})")
                     continue
                 rows = run_season(fin)
+                for r in rows:
+                    r["comp"] = code
                 if rows:
                     rows_c += rows
                     used.append(yr)
@@ -199,11 +234,15 @@ def main() -> int:
 
     total = summarize(all_rows)
     tuning = fit_tuning(all_rows) if all_rows else None
+    if tuning and tuning.get("n", 0) >= 400:
+        tuning["by_comp"] = fit_by_comp(all_rows, tuning)
     total_tuned = None
-    if tuning and tuning.get("adopted") or tuning and (tuning["o25_shrink"] < 1 or tuning["btts_shrink"] < 1):
+    if tuning and (tuning.get("adopted") or tuning.get("by_comp") or tuning["o25_shrink"] < 1 or tuning["btts_shrink"] < 1):
         total_tuned = summarize(retune_rows(all_rows, tuning))
     if tuning:
-        print("Réglages trouvés :", {k: v for k, v in tuning.items() if k != "why"})
+        print("Réglages trouvés :", {k: v for k, v in tuning.items() if k not in ("why", "by_comp")})
+        for code, v in (tuning.get("by_comp") or {}).items():
+            print(f"  prudence {code} : {v['lam']}")
     out = {"version": 1, "demo": args.demo, "generated_at": now.isoformat(timespec="seconds"),
            "total": total, "tuning": tuning, "total_tuned": total_tuned, "competitions": per_comp,
            "notes": notes + ["Test sans les cotes réelles : aucun calcul de gain possible.",
