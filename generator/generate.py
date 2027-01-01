@@ -258,7 +258,7 @@ def apply_temp(p, temp):
 
 
 # Réglages appris par le test sur le passé (backtest). Valeurs neutres tant qu'il n'a pas tourné.
-TUNE_DEFAULT = {"rho": 0.0, "temp": 1.0, "o25_shrink": 1.0, "btts_shrink": 1.0}
+TUNE_DEFAULT = {"rho": 0.0, "temp": 1.0, "o25_shrink": 1.0, "btts_shrink": 1.0, "by_comp": {}}
 TUNE = dict(TUNE_DEFAULT)
 
 
@@ -273,6 +273,12 @@ def load_tuning():
         v = num(src.get(k))
         if v is not None:
             t[k] = min(max(v, lo), hi)
+    t["by_comp"] = {}
+    for code, bc in (src.get("by_comp") or {}).items():   # prudence propre à chaque compétition
+        lam, base = num((bc or {}).get("lam")), (bc or {}).get("base") or {}
+        if lam and all(num(base.get(k)) is not None for k in OUT):
+            tot = sum(num(base[k]) for k in OUT) or 1.0
+            t["by_comp"][code] = {"lam": min(max(lam, 0.0), 0.7), "base": {k: num(base[k]) / tot for k in OUT}}
     return t
 
 
@@ -370,6 +376,9 @@ def predict_match(L, hid, aid, tune=None):
     pm = poisson_probs(lh, la, rho=(tune or {}).get("rho", 0.0))
     if tune:
         pm["p"] = apply_temp(pm["p"], tune.get("temp", 1.0))
+        bc = (tune.get("by_comp") or {}).get(L.get("code"))
+        if bc:  # compétition où le modèle est peu fiable : on se rapproche de ses fréquences moyennes
+            pm["p"] = {k: (1 - bc["lam"]) * pm["p"][k] + bc["lam"] * bc["base"][k] for k in OUT}
         bo, bb = L.get("b_o25", 0.5), L.get("b_btts", 0.5)
         pm["o25"] = bo + tune.get("o25_shrink", 1.0) * (pm["o25"] - bo)
         pm["btts"] = bb + tune.get("btts_shrink", 1.0) * (pm["btts"] - bb)
@@ -897,6 +906,7 @@ def main() -> int:
             ctype = next((m["competition"].get("type", "LEAGUE") for m in today if m["competition"]["code"] == code),
                          "LEAGUE")
             ctx[code] = league_stats(fin, ctype)
+            ctx[code]["code"] = code
         cards, tables = [], {}
         for m in today:
             code = m["competition"]["code"]
