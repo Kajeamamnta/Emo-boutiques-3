@@ -124,7 +124,7 @@
     const ais = Object.entries(m.ai || {});
     if (ais.length) {
       html += `<h3>Avis des IA ${m.agree != null ? `<span class="mut small">(accord ${Math.round(m.agree * ais.length)}/${ais.length})</span>` : ""}</h3>` +
-        ais.map(([n, v]) => `<div class="ai"><b>${esc(n)}</b> : ${shortPick(v.pick)} · score ${esc(v.score)} · confiance ${v.confidence}/100<br><span class="mut">${esc(v.note)}</span></div>`).join("");
+        ais.map(([n, v]) => `<div class="ai"><b>${esc(n)}</b> : ${shortPick(v.pick)} · score ${esc(v.score)} · confiance ${v.confidence}/100${v.risk ? " · risque : " + esc(v.risk) : ""}<br><span class="mut">${esc(v.note)}</span></div>`).join("");
     }
     if (m.half) {
       const h2 = m.half;
@@ -206,6 +206,13 @@
         <div class="mut small">Les 2 équipes marquent<b>${rate(s.btts)}</b></div>
         <div class="mut small">Score de Brier 1X2<b>${s.brier == null ? "–" : s.brier.toFixed(3)}</b></div></div>
         <div class="small mut" style="margin-top:6px">Brier : plus c'est bas, mieux c'est (0,667 = pronostic au hasard).</div>`;
+      const ais = Object.keys(s.ai || {}).filter((k) => s.ai[k].n);
+      if (ais.length) {
+        html += `<h3 style="font-size:12.5px;color:var(--mut);text-transform:uppercase;margin:14px 0 6px">Fiabilité réelle des IA</h3>
+          <table><tr><th>Source</th><th>Pronostics corrects</th></tr><tr><td>Modèle statistique seul</td><td><b>${rate(s.all)}</b></td></tr>` +
+          ais.map((k) => `<tr><td>${esc(k)}</td><td><b>${rate(s.ai[k])}</b></td></tr>`).join("") + "</table>" +
+          `<div class="small mut" style="margin-top:4px">Une IA ne pèse davantage dans le classement que si elle fait mieux que le modèle sur la durée.</div>`;
+      }
       const keys = Object.keys(CAL).filter((k) => s.calib && s.calib[k]);
       if (keys.length) {
         html += `<h3 style="font-size:12.5px;color:var(--mut);text-transform:uppercase;margin:14px 0 6px">Fiabilité des probabilités annoncées</h3>
@@ -236,6 +243,13 @@
       t.thresholds.map((x) => `<tr><td>≥ ${Math.round(x.min_p * 100)}%</td><td>${x.n}</td><td><b>${pc1(x.acc)}</b></td></tr>`).join("") + "</table>";
     if (t.calib && t.calib.length) h += `<table style="margin-top:10px"><tr><th>Annoncé</th><th>Matchs</th><th>Moy. annoncée</th><th>Réalisé</th></tr>` +
       t.calib.map((x) => `<tr><td>${esc(x.bin)}</td><td>${x.n}</td><td>${pc1(x.avg_p)}</td><td><b>${pc1(x.hit)}</b></td></tr>`).join("") + "</table>";
+    const tt = backtest.total_tuned, tu = backtest.tuning;
+    if (tt && tu) h += `<h3 style="font-size:12.5px;color:var(--mut);text-transform:uppercase;margin:14px 0 6px">Après réglages automatiques</h3><div class="kv">
+      <div class="mut small">Brier 1X2 (avant → après)<b>${t.brier_1x2} → ${tt.brier_1x2}</b></div>
+      <div class="mut small">Issue 1X2<b>${pc1(t.acc_1x2)} → ${pc1(tt.acc_1x2)}</b></div>
+      <div class="mut small">Brier +2,5 (avant → après)<b>${t.brier_o25} → ${tt.brier_o25}</b></div>
+      <div class="mut small">Brier 2 marquent (avant → après)<b>${t.brier_btts} → ${tt.brier_btts}</b></div></div>
+      <div class="small mut" style="margin-top:4px">Le robot ajuste seul ses probabilités (nuls, excès de confiance) d'après ces ${tu.n} matchs, et ne garde un réglage que s'il améliore aussi la moitié des matchs mise de côté.</div>`;
     h += `<div class="small mut" style="margin-top:8px">Si le Brier du modèle est inférieur au naïf, il apporte une vraie information. Sans cotes historiques, aucun gain n'est calculé.</div>`;
     return h;
   }
