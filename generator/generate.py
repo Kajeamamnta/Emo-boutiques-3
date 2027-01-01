@@ -493,24 +493,91 @@ MATCHS :
 %s"""
 
 
+AI_ERRORS: list[str] = []   # raisons des échecs des IA, affichées dans l'application
+_MODEL_CACHE: dict[str, str] = {}
+_BAD = ("lite", "preview", "exp", "image", "tts", "audio", "live", "thinking", "vision", "embedding", "aqa",
+        "learnlm", "gemma", "guard", "whisper", "playai", "robotics", "computer", "veo", "imagen")
+
+
+def _http(method, url, retries=1, **kw):
+    """Appel HTTP avec une nouvelle tentative en cas de limite ou de panne passagère ; message d'erreur lisible."""
+    for k in range(retries + 1):
+        r = requests.request(method, url, timeout=120, **kw)
+        if r.status_code in (429, 500, 502, 503) and k < retries:
+            time.sleep(12)
+            continue
+        if not r.ok:
+            raise RuntimeError(f"HTTP {r.status_code} : {r.text[:200].strip()}")
+        return r.json()
+
+
+def _version(name):
+    m = re.findall(r"\d+(?:\.\d+)?", name)
+    return tuple(float(x) for x in m) if m else (0.0,)
+
+
+def pick_gemini_model(names):
+    ok = [n for n in names if n.startswith("gemini-") and not any(w in n for w in _BAD)]
+    for kind in ("flash", "pro"):
+        c = sorted((n for n in ok if kind in n), key=_version, reverse=True)
+        if c:
+            return c[0]
+    return None
+
+
+def pick_groq_model(ids):
+    ok = [i for i in ids if not any(w in i for w in _BAD)]
+    for pat in (r"llama-3\.3-70b", r"llama.*70b", r"gpt-oss-120b", r"gpt-oss-20b", r"llama"):
+        c = sorted((i for i in ok if re.search(pat, i)), reverse=True)
+        if c:
+            return c[0]
+    return None
+
+
+def gemini_model():
+    if env("GEMINI_MODEL"):
+        return env("GEMINI_MODEL")
+    if "gemini" not in _MODEL_CACHE:
+        j = _http("GET", "https://generativelanguage.googleapis.com/v1beta/models",
+                  params={"key": env("GEMINI_API_KEY"), "pageSize": 200})
+        names = [m["name"].split("/", 1)[-1] for m in j.get("models", [])
+                 if "generateContent" in m.get("supportedGenerationMethods", [])]
+        best = pick_gemini_model(names)
+        if not best:
+            raise RuntimeError("aucun modèle Gemini disponible pour cette clé")
+        _MODEL_CACHE["gemini"] = best
+        print(f"Modèle Gemini choisi : {best}")
+    return _MODEL_CACHE["gemini"]
+
+
+def groq_model():
+    if env("GROQ_MODEL"):
+        return env("GROQ_MODEL")
+    if "groq" not in _MODEL_CACHE:
+        j = _http("GET", "https://api.groq.com/openai/v1/models",
+                  headers={"Authorization": f"Bearer {env('GROQ_API_KEY')}"})
+        best = pick_groq_model([m["id"] for m in j.get("data", [])])
+        if not best:
+            raise RuntimeError("aucun modèle Groq disponible pour cette clé")
+        _MODEL_CACHE["groq"] = best
+        print(f"Modèle Groq choisi : {best}")
+    return _MODEL_CACHE["groq"]
+
+
 def call_gemini(prompt):
-    model = env("GEMINI_MODEL", "gemini-2.0-flash")
-    r = requests.post(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                      params={"key": env("GEMINI_API_KEY")}, timeout=120,
-                      json={"contents": [{"parts": [{"text": prompt}]}],
-                            "generationConfig": {"responseMimeType": "application/json"}})
-    r.raise_for_status()
-    return r.json()["candidates"][0]["content"]["parts"][0]["text"]
+    j = _http("POST", f"https://generativelanguage.googleapis.com/v1beta/models/{gemini_model()}:generateContent",
+              params={"key": env("GEMINI_API_KEY")},
+              json={"contents": [{"parts": [{"text": prompt}]}],
+                    "generationConfig": {"responseMimeType": "application/json"}})
+    return j["candidates"][0]["content"]["parts"][0]["text"]
 
 
 def call_groq(prompt):
-    r = requests.post("https://api.groq.com/openai/v1/chat/completions", timeout=120,
-                      headers={"Authorization": f"Bearer {env('GROQ_API_KEY')}"},
-                      json={"model": env("GROQ_MODEL", "llama-3.3-70b-versatile"),
-                            "messages": [{"role": "user", "content": prompt}],
-                            "response_format": {"type": "json_object"}})
-    r.raise_for_status()
-    return r.json()["choices"][0]["message"]["content"]
+    j = _http("POST", "https://api.groq.com/openai/v1/chat/completions",
+              headers={"Authorization": f"Bearer {env('GROQ_API_KEY')}"},
+              json={"model": groq_model(), "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"}})
+    return j["choices"][0]["message"]["content"]
 
 
 AI_PROVIDERS = {"Gemini": ("GEMINI_API_KEY", call_gemini), "Groq": ("GROQ_API_KEY", call_groq)}
@@ -573,6 +640,7 @@ def run_ai(cards, extra=""):
             first[n] = parse_ai(fn(AI_PROMPT % (extra, batch)))
         except Exception as e:  # noqa: BLE001
             print(f"IA {n} ignorée : {e}")
+            AI_ERRORS.append(f"IA {n} indisponible : {str(e)[:140]}")
     if len(first) >= 2:  # 2e tour : chaque IA lit l'avis des autres et révise
         final = {}
         for n in first:
@@ -841,6 +909,7 @@ def main() -> int:
                                                           if m["competition"]["code"] == code))
         cards.sort(key=lambda c: -c["p"][c["pick"]])
         models = run_ai(cards[:15], track_record(hist))
+        notes.extend(AI_ERRORS)
         finalize(cards)
         if not cards:
             notes.append("Aucun match des compétitions couvertes aujourd'hui.")
