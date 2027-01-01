@@ -58,6 +58,8 @@ def run_season(fin: list[dict], warmup: int = 4) -> list[dict]:
                 "brier": sum((p[k] - (k == real)) ** 2 for k in g.OUT),
                 "brier_base": sum((base[k] - (k == real)) ** 2 for k in g.OUT),
                 "home_ok": real == "home",
+                "lh": lh, "la": la, "real": real, "y_o25": o25, "y_btts": btts,
+                "b_o25": b_o25, "b_btts": b_btts,
                 "o25_ok": (pm["o25"] >= 0.5) == o25,
                 "o25_brier": (pm["o25"] - o25) ** 2, "o25_base": (b_o25 - o25) ** 2,
                 "btts_ok": (pm["btts"] >= 0.5) == btts,
@@ -97,6 +99,68 @@ def summarize(rows: list[dict]):
     return out
 
 
+RHOS = [0.0, -0.03, -0.06, -0.09, -0.12, -0.15]
+TEMPS = [0.70, 0.75, 0.80, 0.85, 0.90, 0.95, 1.00, 1.05]
+
+
+def _brier(p, real):
+    return sum((p[k] - (k == real)) ** 2 for k in g.OUT)
+
+
+def fit_tuning(rows: list[dict]):
+    """Cherche les réglages (correction des nuls, adoucissement des probabilités, réduction du +2,5 / BTTS)
+    qui améliorent le score de Brier sur les matchs rejoués. Un réglage n'est retenu que s'il améliore
+    AUSSI les deux moitiés des données (une moitié sert à choisir, l'autre à vérifier)."""
+    n = len(rows)
+    if n < 400:
+        return {"rho": 0.0, "temp": 1.0, "o25_shrink": 1.0, "btts_shrink": 1.0, "n": n, "adopted": False,
+                "why": "pas assez de matchs pour régler le modèle"}
+    idx_a, idx_b = list(range(0, n, 2)), list(range(1, n, 2))
+    base = {rho: [g.poisson_probs(r["lh"], r["la"], rho=rho) for r in rows] for rho in RHOS}
+
+    def score(idx, rho, temp):
+        return sum(_brier(g.apply_temp(base[rho][i]["p"], temp), rows[i]["real"]) for i in idx) / len(idx)
+
+    ref = (score(idx_a, 0.0, 1.0), score(idx_b, 0.0, 1.0))
+    best, best_all = (0.0, 1.0), None
+    for rho in RHOS:
+        for temp in TEMPS:
+            sa, sb = score(idx_a, rho, temp), score(idx_b, rho, temp)
+            if sa < ref[0] - 1e-4 and sb < ref[1] - 1e-4:
+                tot = (sa + sb) / 2
+                if best_all is None or tot < best_all:
+                    best, best_all = (rho, temp), tot
+    rho, temp = best
+    out = {"rho": rho, "temp": temp, "n": n, "adopted": best_all is not None}
+
+    # +2,5 buts et 2 équipes marquent : on rapproche la probabilité du taux moyen tant qu'elle n'apporte rien
+    for key, prob, ykey, bkey in (("o25_shrink", "o25", "y_o25", "b_o25"), ("btts_shrink", "btts", "y_btts", "b_btts")):
+        pv = [base[rho][i][prob] for i in range(n)]
+        num_ = sum((pv[i] - rows[i][bkey]) * (rows[i][ykey] - rows[i][bkey]) for i in range(n))
+        den_ = sum((pv[i] - rows[i][bkey]) ** 2 for i in range(n)) or 1.0
+        lam = min(1.0, max(0.0, num_ / den_))
+
+        def err(idx, l):
+            return sum((rows[i][bkey] + l * (pv[i] - rows[i][bkey]) - rows[i][ykey]) ** 2 for i in idx) / len(idx)
+        better = err(idx_a, lam) < err(idx_a, 1.0) - 1e-5 and err(idx_b, lam) < err(idx_b, 1.0) - 1e-5
+        out[key] = round(lam, 2) if better else 1.0
+    return out
+
+
+def retune_rows(rows: list[dict], t: dict) -> list[dict]:
+    res = []
+    for r in rows:
+        pm = g.poisson_probs(r["lh"], r["la"], rho=t["rho"])
+        p = g.apply_temp(pm["p"], t["temp"])
+        pick = max(p, key=p.get)
+        po = r["b_o25"] + t["o25_shrink"] * (pm["o25"] - r["b_o25"])
+        pb = r["b_btts"] + t["btts_shrink"] * (pm["btts"] - r["b_btts"])
+        res.append({**r, "ptop": p[pick], "ok": pick == r["real"], "brier": _brier(p, r["real"]),
+                    "o25_ok": (po >= 0.5) == r["y_o25"], "o25_brier": (po - r["y_o25"]) ** 2,
+                    "btts_ok": (pb >= 0.5) == r["y_btts"], "btts_brier": (pb - r["y_btts"]) ** 2})
+    return res
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--demo", action="store_true")
@@ -104,7 +168,7 @@ def main() -> int:
     now = datetime.now(g.TZ)
     start_year = now.year if now.month >= 7 else now.year - 1
     seasons = [start_year, start_year - 1]
-    codes = [c.strip() for c in os.environ.get("BACKTEST_CODES", "PL,PD,SA,BL1,FL1").split(",") if c.strip()]
+    codes = [c.strip() for c in os.environ.get("BACKTEST_CODES", "PL,PD,SA,BL1,FL1,ELC,DED,PPL").split(",") if c.strip()]
     per_comp, all_rows, notes = {}, [], []
 
     if args.demo:
@@ -134,12 +198,21 @@ def main() -> int:
             all_rows += rows_c
 
     total = summarize(all_rows)
+    tuning = fit_tuning(all_rows) if all_rows else None
+    total_tuned = None
+    if tuning and tuning.get("adopted") or tuning and (tuning["o25_shrink"] < 1 or tuning["btts_shrink"] < 1):
+        total_tuned = summarize(retune_rows(all_rows, tuning))
+    if tuning:
+        print("Réglages trouvés :", {k: v for k, v in tuning.items() if k != "why"})
     out = {"version": 1, "demo": args.demo, "generated_at": now.isoformat(timespec="seconds"),
-           "total": total, "competitions": per_comp,
+           "total": total, "tuning": tuning, "total_tuned": total_tuned, "competitions": per_comp,
            "notes": notes + ["Test sans les cotes réelles : aucun calcul de gain possible.",
                              "Chaque match est prédit uniquement avec les matchs précédents (walk-forward)."]}
     g.DATA_DIR.mkdir(parents=True, exist_ok=True)
     OUTFILE.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    if total_tuned:
+        print(f"Après réglage : 1X2 {total_tuned['acc_1x2']:.1%} | Brier {total_tuned['brier_1x2']} (avant {total['brier_1x2']}) "
+              f"| +2,5 {total_tuned['brier_o25']} (avant {total['brier_o25']}) | BTTS {total_tuned['brier_btts']} (avant {total['brier_btts']})")
     if total:
         print(f"Total : {total['n']} matchs | 1X2 {total['acc_1x2']:.1%} (toujours domicile {total['acc_always_home']:.1%}) "
               f"| Brier {total['brier_1x2']} (naïf {total['brier_1x2_naif']}) | +2,5 buts {total['acc_o25']:.1%} "

@@ -179,7 +179,7 @@ def fetch_odds(code: str):
 # --------------------------------------------------------------------------- #
 def league_stats(fin: list[dict], comp_type: str):
     games, teams, ht = {}, {}, {}
-    hg = ag = n = 0
+    hg = ag = n = o25n = bn = 0
     for m in sorted(fin, key=lambda x: x["utcDate"]):
         ft = m["score"]["fullTime"]
         h, a = ft.get("home"), ft.get("away")
@@ -198,11 +198,13 @@ def league_stats(fin: list[dict], comp_type: str):
         hg += h
         ag += a
         n += 1
+        o25n += h + a >= 3
+        bn += h > 0 and a > 0
     k0 = 10.0  # régression vers des moyennes classiques quand peu de matchs
     hh = (hg + 1.5 * k0) / (n + k0)
     ha = (ag + 1.2 * k0) / (n + k0)
     return {"games": games, "teams": teams, "ht": ht, "Hh": hh, "Ha": ha, "mu": (hh + ha) / 2, "n": n, "type": comp_type,
-            "fin": fin}
+            "b_o25": (o25n + 1) / (n + 2), "b_btts": (bn + 1) / (n + 2), "fin": fin}
 
 
 def strengths(games, mu, k=4.0, decay=0.93):
@@ -217,24 +219,61 @@ def strengths(games, mu, k=4.0, decay=0.93):
     return (s * gf + (1 - s) * mu) / mu, (s * ga + (1 - s) * mu) / mu, n
 
 
-def poisson_probs(lh, la, mx=8):
+def poisson_probs(lh, la, mx=8, rho=0.0):
+    """Probabilités 1X2 par Poisson. rho < 0 : correction de Dixon-Coles (plus de 0-0 et de 1-1, donc plus de nuls)."""
     def pmf(lam):
         return [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(mx + 1)]
     ph, pa = pmf(lh), pmf(la)
-    tot = sum(ph) * sum(pa)
+    cells, tot = [], 0.0
+    for i, x in enumerate(ph):
+        for j, y in enumerate(pa):
+            q = x * y
+            if rho and i <= 1 and j <= 1:
+                tau = (1 - lh * la * rho if (i, j) == (0, 0) else 1 + lh * rho if (i, j) == (0, 1)
+                       else 1 + la * rho if (i, j) == (1, 0) else 1 - rho)
+                q *= max(tau, 0.01)
+            cells.append((i, j, q))
+            tot += q
     p = {"home": 0.0, "draw": 0.0, "away": 0.0}
     o25 = btts = 0.0
     grid = []
-    for i, x in enumerate(ph):
-        for j, y in enumerate(pa):
-            q = x * y / tot
-            grid.append((i, j, q))
-            p["home" if i > j else "away" if j > i else "draw"] += q
-            if i + j >= 3:
-                o25 += q
-            if i > 0 and j > 0:
-                btts += q
+    for i, j, q in cells:
+        q /= tot
+        grid.append((i, j, q))
+        p["home" if i > j else "away" if j > i else "draw"] += q
+        if i + j >= 3:
+            o25 += q
+        if i > 0 and j > 0:
+            btts += q
     return {"p": p, "o25": o25, "btts": btts, "grid": grid}
+
+
+def apply_temp(p, temp):
+    """Température < 1 : adoucit les probabilités trop tranchées (le test sur le passé dit de combien)."""
+    if not temp or abs(temp - 1.0) < 1e-9:
+        return dict(p)
+    z = {k: max(p[k], 1e-9) ** temp for k in OUT}
+    t = sum(z.values())
+    return {k: z[k] / t for k in OUT}
+
+
+# Réglages appris par le test sur le passé (backtest). Valeurs neutres tant qu'il n'a pas tourné.
+TUNE_DEFAULT = {"rho": 0.0, "temp": 1.0, "o25_shrink": 1.0, "btts_shrink": 1.0}
+TUNE = dict(TUNE_DEFAULT)
+
+
+def load_tuning():
+    bt = load_json(DATA_DIR / "backtest.json", {}) or {}
+    t = dict(TUNE_DEFAULT)
+    if bt.get("demo"):
+        return t
+    lim = {"rho": (-0.2, 0.0), "temp": (0.6, 1.1), "o25_shrink": (0.0, 1.0), "btts_shrink": (0.0, 1.0)}
+    src = bt.get("tuning") or {}
+    for k, (lo, hi) in lim.items():
+        v = num(src.get(k))
+        if v is not None:
+            t[k] = min(max(v, lo), hi)
+    return t
 
 
 def res(g):
@@ -321,14 +360,20 @@ def auto_note(c):
             f"Issue la plus probable : {pick_label(c)[0].lower() + pick_label(c)[1:]} ({round(c['p'][c['pick']] * 100)}%).")
 
 
-def predict_match(L, hid, aid):
+def predict_match(L, hid, aid, tune=None):
     """Buts attendus et probabilités du modèle de Poisson (utilisé aussi par le backtest)."""
     gh, ga = L["games"].get(hid, []), L["games"].get(aid, [])
     att_h, def_h, nh = strengths(gh, L["mu"])
     att_a, def_a, na = strengths(ga, L["mu"])
     lh = min(max(att_h * def_a * L["Hh"], 0.2), 4.5)
     la = min(max(att_a * def_h * L["Ha"], 0.2), 4.5)
-    return lh, la, poisson_probs(lh, la), nh, na
+    pm = poisson_probs(lh, la, rho=(tune or {}).get("rho", 0.0))
+    if tune:
+        pm["p"] = apply_temp(pm["p"], tune.get("temp", 1.0))
+        bo, bb = L.get("b_o25", 0.5), L.get("b_btts", 0.5)
+        pm["o25"] = bo + tune.get("o25_shrink", 1.0) * (pm["o25"] - bo)
+        pm["btts"] = bb + tune.get("btts_shrink", 1.0) * (pm["btts"] - bb)
+    return lh, la, pm, nh, na
 
 
 def half_goals(ht, hid, aid, xg_total):
@@ -357,7 +402,7 @@ def half_goals(ht, hid, aid, xg_total):
 def build_card(m, L, ev):
     h, a = m["homeTeam"], m["awayTeam"]
     gh, ga = L["games"].get(h["id"], []), L["games"].get(a["id"], [])
-    lh, la, pm, nh, na = predict_match(L, h["id"], a["id"])
+    lh, la, pm, nh, na = predict_match(L, h["id"], a["id"], TUNE)
     odds = parse_event_odds(ev) if ev else None
     w = 0.35 if odds else 0.0
     p = {k: (1 - w) * pm["p"][k] + w * odds["implied"][k] for k in OUT} if odds else dict(pm["p"])
@@ -433,10 +478,17 @@ def build_tables(L, code, name):
 # --------------------------------------------------------------------------- #
 # IA gratuites qui s'entre-vérifient
 # --------------------------------------------------------------------------- #
-AI_PROMPT = """Tu es analyste football. Pour chaque match ci-dessous (statistiques, probabilités d'un modèle de Poisson, cotes), donne ton pronostic 1X2.
-Réponds UNIQUEMENT par un JSON : {"matches":[{"id":123,"pick":"1|X|2","score":"2-1","confidence":0-100,"note":"1 à 2 phrases en français sur la forme, l'attaque/défense et le risque"}]}
-N'invente ni blessures ni compositions. Si les données sont faibles, baisse la confiance.
+AI_PROMPT = """Tu es un analyste football prudent et rigoureux. Pour chaque match ci-dessous, donne ton pronostic 1X2.
+
+MÉTHODE (à suivre pour chaque match) :
+1. Pars des probabilités du modèle ("p_modele") : elles sont calibrées sur plus de 2000 matchs réels. Ne t'en écarte que si tu peux citer une raison concrète tirée des données fournies (forme, buts, confrontations directes, écart avec les cotes).
+2. Le match nul arrive environ 1 fois sur 4, davantage entre équipes proches ou peu prolifiques. Évalue-le toujours avant de choisir une victoire, et choisis "X" seulement si c'est vraiment l'issue la plus probable.
+3. N'annonce jamais plus de 75 de confiance sur un seul match : le football reste très incertain.
+4. Donne tes probabilités ("probs") pour 1, X et 2 : trois nombres entiers dont la somme fait 100.
+5. Indique le risque principal ("risk") : nul, retournement, données faibles, équipe en méforme, etc.
+6. Si les données sont faibles (peu de matchs joués), baisse la confiance. N'invente ni blessures ni compositions.
 %s
+Réponds UNIQUEMENT par un JSON : {"matches":[{"id":123,"pick":"1|X|2","probs":[50,27,23],"score":"2-1","confidence":0-100,"risk":"risque principal en quelques mots","note":"1 à 2 phrases en français sur la forme, l'attaque et la défense"}]}
 MATCHS :
 %s"""
 
@@ -472,7 +524,8 @@ def parse_ai(text):
         pk = PICKMAP.get(str(it.get("pick", "")).strip().lower())
         if pk and "id" in it:
             out[int(it["id"])] = {"pick": pk, "score": str(it.get("score", ""))[:7],
-                                  "confidence": max(0, min(100, int(num(it.get("confidence"), 50)))),
+                                  "confidence": max(0, min(75, int(num(it.get("confidence"), 50)))),
+                                  "risk": str(it.get("risk", ""))[:120],
                                   "note": str(it.get("note", ""))[:300]}
     return out
 
@@ -486,7 +539,30 @@ def compact(c):
             "h2h": [f"{x['home']} {x['score']} {x['away']}" for x in c["h2h"]]}
 
 
-def run_ai(cards):
+def track_record(hist):
+    """Résumé factuel des résultats réels récents, donné aux IA pour qu'elles corrigent leurs erreurs."""
+    st = hist.get("stats") or {}
+    al, top = st.get("all") or {}, st.get("top") or {}
+    if not al.get("n"):
+        return ""
+    lines = [f"BILAN RÉEL RÉCENT : {al['ok']}/{al['n']} pronostics 1X2 corrects, dont {top.get('ok', 0)}/{top.get('n', 0)} dans le Top 10."]
+    for k, lab in (("70", "70 % et plus"), ("60", "60 à 70 %"), ("50", "50 à 60 %"), ("40", "40 à 50 %")):
+        c = (st.get("calib") or {}).get(k)
+        if c and c[0] >= 8:
+            lines.append(f"- Quand le modèle annonce {lab} (moyenne {round(100 * c[2] / c[0])} %), cela se réalise dans {round(100 * c[1] / c[0])} % des cas ({c[0]} matchs).")
+    miss = draws = 0
+    for d in (st.get("days") or {}).values():
+        for it in d.get("items", []):
+            if not it.get("ok"):
+                miss += 1
+                a, b = str(it.get("score_real", "")).split("-")[:2] if "-" in str(it.get("score_real", "")) else (None, None)
+                draws += a is not None and a == b
+    if miss:
+        lines.append(f"- Sur {miss} pronostics ratés du Top 10, {draws} étaient des matchs nuls : ne sous-estime pas le nul.")
+    return "\n".join(lines) + "\n"
+
+
+def run_ai(cards, extra=""):
     provs = {n: fn for n, (k, fn) in AI_PROVIDERS.items() if env(k)}
     if not provs or not cards:
         return []
@@ -494,17 +570,17 @@ def run_ai(cards):
     first = {}
     for n, fn in provs.items():
         try:
-            first[n] = parse_ai(fn(AI_PROMPT % ("", batch)))
+            first[n] = parse_ai(fn(AI_PROMPT % (extra, batch)))
         except Exception as e:  # noqa: BLE001
             print(f"IA {n} ignorée : {e}")
     if len(first) >= 2:  # 2e tour : chaque IA lit l'avis des autres et révise
         final = {}
         for n in first:
             others = {o: [{"id": i, **v} for i, v in a.items()] for o, a in first.items() if o != n}
-            extra = "AVIS DES AUTRES IA (compare, corrige tes erreurs, donne ton avis FINAL) : " + json.dumps(
+            extra2 = extra + "AVIS DES AUTRES IA (compare, corrige tes erreurs, donne ton avis FINAL) : " + json.dumps(
                 others, ensure_ascii=False)
             try:
-                final[n] = parse_ai(provs[n](AI_PROMPT % (extra, batch))) or first[n]
+                final[n] = parse_ai(provs[n](AI_PROMPT % (extra2, batch))) or first[n]
             except Exception as e:  # noqa: BLE001
                 print(f"IA {n} (2e tour) : {e}")
                 final[n] = first[n]
@@ -530,9 +606,19 @@ def finalize(cards):
         if (c["edge"] or 0) > 0.25:
             c["note"] += " Attention : avantage très élevé sur la cote, à vérifier (données ou cotes possiblement erronées)."
 
+    # Top : seulement les pronostics assez solides (probabilité calibrée >= MIN_TOP_P), pas plus de
+    # MAX_PER_COMP par compétition (évite 10 matchs du même championnat le même soir).
+    min_p = num(env("MIN_TOP_P"), 0.50)
+    max_comp = int(num(env("MAX_PER_COMP"), 4))
     cards.sort(key=lambda c: -c["rank"])
-    for i, c in enumerate(cards, 1):
-        c["top"] = i if i <= 10 else None
+    n_top, per = 0, {}
+    for c in cards:
+        code = c["comp"]["code"]
+        c["top"] = None
+        if n_top < 10 and c["p"][c["pick"]] >= min_p and per.get(code, 0) < max_comp:
+            n_top += 1
+            per[code] = per.get(code, 0) + 1
+            c["top"] = n_top
 
 
 # --------------------------------------------------------------------------- #
@@ -541,13 +627,14 @@ def finalize(cards):
 def new_stats():
     return {"days": {}, "top": {"n": 0, "ok": 0, "units": 0.0}, "all": {"n": 0, "ok": 0},
             "ou25": {"n": 0, "ok": 0}, "btts": {"n": 0, "ok": 0}, "calib": {},
-            "brier_sum": 0.0, "brier_n": 0}
+            "brier_sum": 0.0, "brier_n": 0, "ai": {}}
 
 
 def light(c):
     return {"id": c["id"], "home": c["home"]["name"], "away": c["away"]["name"], "pick": c["pick"],
             "pick_odd": c["pick_odd"], "score_pred": c["score_pred"], "p": c["p"],
-            "o25": c["markets"]["over25"], "btts": c["markets"]["btts"], "top": bool(c["top"])}
+            "o25": c["markets"]["over25"], "btts": c["markets"]["btts"], "top": bool(c["top"]),
+            "ai": {n: a["pick"] for n, a in (c.get("ai") or {}).items()}}
 
 
 def calib_bin(p):
@@ -556,7 +643,7 @@ def calib_bin(p):
 
 def public_stats(st):
     n = st["brier_n"]
-    return {"top": st["top"], "all": st["all"], "ou25": st["ou25"], "btts": st["btts"], "calib": st["calib"],
+    return {"top": st["top"], "all": st["all"], "ou25": st["ou25"], "btts": st["btts"], "calib": st["calib"], "ai": st.get("ai", {}),
             "brier": round(st["brier_sum"] / n, 4) if n else None, "brier_n": n, "days": len(st["days"])}
 
 
@@ -595,6 +682,10 @@ def compute_bilan(hist, d):
                 cb[2] = round(cb[2] + ptop, 4)
                 stats["brier_sum"] += sum((e["p"][k] - (1 if k == real else 0)) ** 2 for k in OUT)
                 stats["brier_n"] += 1
+                for an, apk in (e.get("ai") or {}).items():
+                    sa = stats["ai"].setdefault(an, {"n": 0, "ok": 0})
+                    sa["n"] += 1
+                    sa["ok"] += apk == real
                 if e.get("top"):
                     rec["played"] += 1
                     rec["correct"] += win
@@ -712,6 +803,9 @@ def main() -> int:
         print("FOOTBALL_DATA_TOKEN manquant (voir README).")
         return 2
 
+    if not args.demo:
+        TUNE.update(load_tuning())
+        print("Réglages du modèle :", TUNE)
     hist = ({"days": {}, "stats": new_stats()} if args.demo
             else load_json(HISTORY, {"days": {}, "stats": new_stats()}))
     notes, models = [], []
@@ -746,7 +840,7 @@ def main() -> int:
                 tables[code] = build_tables(L, code, next(m["competition"]["name"] for m in today
                                                           if m["competition"]["code"] == code))
         cards.sort(key=lambda c: -c["p"][c["pick"]])
-        models = run_ai(cards[:15])
+        models = run_ai(cards[:15], track_record(hist))
         finalize(cards)
         if not cards:
             notes.append("Aucun match des compétitions couvertes aujourd'hui.")
